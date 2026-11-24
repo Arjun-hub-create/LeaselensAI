@@ -2,6 +2,8 @@
 
     python -m app.jobs.worker          keep running and poll for jobs
     python -m app.jobs.worker --once   process everything that is ready, then stop
+
+It needs the local Ollama server running, because each document is read by the local model.
 """
 
 import argparse
@@ -15,9 +17,13 @@ from uuid import UUID
 from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.orm import Session
 
+from app.ai.ollama import OllamaClient, OllamaError
 from app.core.config import settings
 from app.db.session import get_session_factory
 from app.documents.extraction import ExtractionError, extract_pages
+from app.documents.extractor import ChatModel, extract_document
+from app.documents.persistence import save_extraction
+from app.documents.prompts import PROMPT_VERSION
 from app.models import Document, DocumentPage, ProcessingJob
 from app.storage.local import DocumentStorage, get_storage
 
@@ -25,15 +31,19 @@ logger = logging.getLogger("leaselens.worker")
 
 RETRY_BASE_SECONDS = 30  # waits 30s after the first failure, 60s after the second
 
-# Fixed messages. The parser's own error text is never stored, because it can contain file content.
+# Fixed messages. Error text from parsers or the model is never stored, because it can contain file content.
 SUMMARIES = {
     "PDF_UNREADABLE": "The PDF could not be read. It may be damaged.",
     "PDF_ENCRYPTED": "The PDF is password-protected.",
     "TOO_MANY_PAGES": "The PDF has more pages than this build supports.",
     "STORAGE_MISSING": "The stored file could not be found.",
-    "STORAGE_ERROR": "The stored file could not be read. It will be retried.",
+    "STORAGE_ERROR": "The stored file could not be read.",
     "DOCUMENT_MISSING": "The document record no longer exists.",
-    "UNEXPECTED": "An unexpected error occurred. It will be retried.",
+    "OLLAMA_UNAVAILABLE": "The local AI model could not be reached.",
+    "OLLAMA_TIMEOUT": "The local AI model took too long to answer.",
+    "OLLAMA_HTTP_ERROR": "The local AI model returned an error.",
+    "OLLAMA_BAD_RESPONSE": "The local AI model sent a reply we could not understand.",
+    "UNEXPECTED": "An unexpected error occurred.",
     "WORKER_CRASHED": "The worker stopped while processing this job.",
 }
 
@@ -86,7 +96,15 @@ def _load_document(db: Session, job: ProcessingJob) -> Document | None:
     ).scalar_one_or_none()
 
 
-def _ingest(db: Session, storage: DocumentStorage, job: ProcessingJob) -> None:
+def _finish_job(job: ProcessingJob) -> None:
+    job.status = "succeeded"
+    job.locked_at = None
+    job.locked_by = None
+    job.error_code = None
+    job.error_summary = None
+
+
+def _ingest(db: Session, storage: DocumentStorage, model: ChatModel, job: ProcessingJob) -> None:
     document = _load_document(db, job)
     if document is None:
         raise ExtractionError("DOCUMENT_MISSING")
@@ -108,15 +126,28 @@ def _ingest(db: Session, storage: DocumentStorage, job: ProcessingJob) -> None:
         for page in pages
     )
 
-    # No readable text anywhere is NOT a success for the document: it needs OCR.
-    # Otherwise it stays "processing" until classification and extraction exist.
-    document.status = "processing" if any(page.has_text for page in pages) else "ocr_required"
+    if not any(page.has_text for page in pages):
+        # No readable text anywhere is NOT a success for the document: it needs OCR.
+        # The model is never called for a document with nothing to read.
+        document.status = "ocr_required"
+        _finish_job(job)
+        db.commit()
+        return
 
-    job.status = "succeeded"
-    job.locked_at = None
-    job.locked_by = None
-    job.error_code = None
-    job.error_summary = None
+    # Keep the extracted text even if the model step below fails and the job is retried.
+    db.commit()
+
+    started_at = datetime.now(UTC)
+    outcome = extract_document(model, {page.page_number: page.text for page in pages})
+    save_extraction(
+        db,
+        document,
+        outcome,
+        model_name=settings.ollama_chat_model,
+        prompt_version=PROMPT_VERSION,
+        started_at=started_at,
+    )
+    _finish_job(job)
     db.commit()
 
 
@@ -149,6 +180,7 @@ def _record_failure(db: Session, job_id: UUID, code: str, retryable: bool) -> No
 def process_next_job(
     db: Session,
     storage: DocumentStorage,
+    model: ChatModel,
     worker_id: str,
     only_job_id: UUID | None = None,
 ) -> bool:
@@ -164,10 +196,14 @@ def process_next_job(
         return True
 
     try:
-        _ingest(db, storage, job)
+        _ingest(db, storage, model, job)
     except ExtractionError as error:
         db.rollback()
         _record_failure(db, job_id, error.code, error.retryable)
+    except OllamaError as error:
+        db.rollback()
+        # A reply we cannot understand will not get better by asking again. Everything else might.
+        _record_failure(db, job_id, error.code, retryable=error.code != "OLLAMA_BAD_RESPONSE")
     except FileNotFoundError:
         db.rollback()
         _record_failure(db, job_id, "STORAGE_MISSING", retryable=False)
@@ -190,17 +226,20 @@ def run(once: bool) -> None:
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
     factory = get_session_factory()
     logger.info("worker %s started (once=%s)", worker_id, once)
-    try:
-        while True:
-            with factory() as db:
-                handled = process_next_job(db, storage, worker_id)
-            if handled:
-                continue
-            if once:
-                break
-            time.sleep(settings.job_poll_seconds)
-    except KeyboardInterrupt:
-        pass
+    with OllamaClient(
+        settings.ollama_base_url, settings.ollama_chat_model, settings.ollama_timeout_seconds
+    ) as model:
+        try:
+            while True:
+                with factory() as db:
+                    handled = process_next_job(db, storage, model, worker_id)
+                if handled:
+                    continue
+                if once:
+                    break
+                time.sleep(settings.job_poll_seconds)
+        except KeyboardInterrupt:
+            pass
     logger.info("worker stopped")
 
 

@@ -6,24 +6,37 @@ import { DocumentStatusBadge } from '@/components/DocumentStatusBadge'
 import { GlassCard } from '@/components/GlassCard'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState, ErrorState, Skeleton } from '@/components/states'
-import { documentTypeLabels, fetchDemoDocuments } from '@/features/documents/demoDocuments'
-import { hasDemoReview } from '@/features/documents/demoReviews'
+import { useMe } from '@/features/auth/auth'
+import { documentTypeLabels } from '@/features/documents/demoDocuments'
+import { fetchDocuments } from '@/features/documents/documentsApi'
+
+const LIMIT = 50
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
 
 export function ApprovalsPage() {
+  const me = useMe()
   const query = useQuery({
-    queryKey: ['documents'],
-    queryFn: fetchDemoDocuments,
+    queryKey: ['documents', 'approvals'],
+    queryFn: () => fetchDocuments({ q: '', status: 'needs_review', limit: LIMIT, offset: 0 }),
     retry: false,
   })
 
-  const pending = (query.data ?? []).filter((d) => d.status === 'needs_review')
+  const items = query.data?.items ?? []
+  const total = query.data?.total ?? 0
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Approvals"
         description="Items waiting for a human decision."
-        demo
+        demo={me.data?.workspace.is_demo ?? false}
       />
 
       <GlassCard>
@@ -44,28 +57,28 @@ export function ApprovalsPage() {
             description="Something went wrong while loading. You can try again."
             onRetry={() => query.refetch()}
           />
-        ) : pending.length === 0 ? (
+        ) : total === 0 ? (
           <EmptyState
             icon={ClipboardCheck}
             title="Nothing waiting for review"
             description="Documents that need their fields checked will appear here."
           />
         ) : (
-          <ul>
-            {pending.map((d) => (
-              <li
-                key={d.id}
-                className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 p-4 last:border-0"
-              >
-                <div className="min-w-0">
-                  <p className="break-words font-medium">{d.fileName}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {documentTypeLabels[d.type]} · {d.property}
-                  </p>
-                </div>
-                <div className="flex items-center gap-4">
-                  <DocumentStatusBadge status={d.status} />
-                  {hasDemoReview(d.id) ? (
+          <>
+            <ul>
+              {items.map((d) => (
+                <li
+                  key={d.id}
+                  className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 p-4 last:border-0"
+                >
+                  <div className="min-w-0">
+                    <p className="break-words font-medium">{d.original_filename}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {documentTypeLabels[d.document_type]} · uploaded {formatDate(d.created_at)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <DocumentStatusBadge status={d.status} />
                     <Link
                       to={`/documents/${d.id}/review`}
                       className="inline-flex items-center gap-1.5 text-sm font-medium text-[#5385F7] hover:underline"
@@ -73,11 +86,16 @@ export function ApprovalsPage() {
                       <FileSearch className="size-4" />
                       Review
                     </Link>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {total > items.length ? (
+              <p className="border-t border-border p-4 text-sm text-muted-foreground">
+                Showing the first {items.length} of {total}.
+              </p>
+            ) : null}
+          </>
         )}
       </GlassCard>
 

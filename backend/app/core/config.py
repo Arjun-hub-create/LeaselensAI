@@ -25,8 +25,14 @@ class Settings(BaseSettings):
 
     # Background worker. These are starting points to tune after measuring, not proven values.
     max_pdf_pages: int = 500
-    job_stale_after_seconds: int = 900  # a "running" job older than this is assumed to have crashed
+    job_stale_after_seconds: int = 1800  # a "running" job older than this is assumed to have crashed
     job_poll_seconds: float = 3.0
+
+    # Local AI. Only the backend talks to Ollama, never the browser.
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_chat_model: str = "qwen3.5:4b"
+    ollama_embed_model: str = "nomic-embed-text:latest"
+    ollama_timeout_seconds: float = 300.0  # CPU-only inference is slow
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

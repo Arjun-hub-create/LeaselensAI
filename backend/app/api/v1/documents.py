@@ -23,6 +23,7 @@ from app.models.document import DUPLICATE_EXEMPT_STATUSES
 from app.schemas.document import (
     DocumentList,
     DocumentOut,
+    DocumentPropertyUpdate,
     DocumentStatus,
     DocumentType,
     UploadResponse,
@@ -32,6 +33,7 @@ from app.storage.local import DocumentStorage, UploadRejectedError, get_storage
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 UploadAuth = Annotated[AuthContext, Depends(require_roles("admin", "property_manager"))]
+AssignAuth = Annotated[AuthContext, Depends(require_roles("admin", "property_manager", "reviewer"))]
 Storage = Annotated[DocumentStorage, Depends(get_storage)]
 
 DUPLICATE_MESSAGE = "This file has already been uploaded to your workspace."
@@ -189,3 +191,38 @@ def list_documents(
 @router.get("/{document_id}", response_model=DocumentOut)
 def get_document(document_id: uuid.UUID, ctx: CurrentAuth, db: DbSession) -> DocumentOut:
     return DocumentOut.model_validate(get_owned_document(db, ctx, document_id))
+
+
+
+
+@router.patch("/{document_id}", response_model=DocumentOut)
+def set_document_property(
+    document_id: uuid.UUID, body: DocumentPropertyUpdate, ctx: AssignAuth, db: DbSession
+) -> DocumentOut:
+    document = db.execute(
+        select(Document)
+        .where(Document.id == document_id, Document.workspace_id == ctx.workspace.id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if document is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found.")
+    if document.status == "approved":
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This document is approved, so its property can no longer be changed.",
+        )
+
+    if body.property_id is not None:
+        owned = db.execute(
+            select(Property.id).where(
+                Property.id == body.property_id,
+                Property.workspace_id == ctx.workspace.id,
+            )
+        ).first()
+        if owned is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Property not found.")
+
+    document.property_id = body.property_id
+    db.commit()
+    db.refresh(document)
+    return DocumentOut.model_validate(document)

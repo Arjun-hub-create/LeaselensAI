@@ -12,7 +12,7 @@ type KpiCardProps = {
   trendKind: 'up' | 'warning' | 'neutral'
   icon: LucideIcon
   color: string
-  spark: number[]
+  spark?: number[] // leave empty for real numbers: a made-up trend line would be misleading
 }
 
 const trendStyles = {
@@ -21,7 +21,16 @@ const trendStyles = {
   neutral: { icon: Info, color: '#8991B7' },
 } as const
 
-export function KpiCard({ id, label, value, trend, trendKind, icon: Icon, color, spark }: KpiCardProps) {
+export function KpiCard({
+  id,
+  label,
+  value,
+  trend,
+  trendKind,
+  icon: Icon,
+  color,
+  spark = [],
+}: KpiCardProps) {
   const data = spark.map((v, i) => ({ i, v }))
   const { icon: TrendIcon, color: trendColor } = trendStyles[trendKind]
 
@@ -44,27 +53,28 @@ export function KpiCard({ id, label, value, trend, trendKind, icon: Icon, color,
         </div>
       </div>
 
-      {/* Chart has its own row, so it never overlaps the text */}
-      <div aria-hidden="true" className="mt-4 h-14 w-full">
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} margin={{ top: 4, right: 2, bottom: 2, left: 2 }}>
-            <defs>
-              <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={color} stopOpacity={0.4} />
-                <stop offset="100%" stopColor={color} stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <Area
-              type="monotone"
-              dataKey="v"
-              stroke={color}
-              strokeWidth={2.5}
-              fill={`url(#${id})`}
-              isAnimationActive={false}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
+      {data.length > 1 ? (
+        <div aria-hidden="true" className="mt-4 h-14 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={data} margin={{ top: 4, right: 2, bottom: 2, left: 2 }}>
+              <defs>
+                <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={color} stopOpacity={0.4} />
+                  <stop offset="100%" stopColor={color} stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <Area
+                type="monotone"
+                dataKey="v"
+                stroke={color}
+                strokeWidth={2.5}
+                fill={`url(#${id})`}
+                isAnimationActive={false}
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      ) : null}
     </GlassCard>
   )
 }

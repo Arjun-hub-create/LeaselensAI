@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, FileText, Search, SearchX } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 
 import { DemoBadge } from '@/components/DemoBadge'
 import { DocumentStatusBadge } from '@/components/DocumentStatusBadge'
@@ -132,6 +133,14 @@ export function DocumentsPage() {
                   <td className="px-4 py-3">{formatDate(d.created_at)}</td>
                   <td className="px-4 py-3">
                     <DocumentStatusBadge status={d.status} />
+                                        {d.status === 'needs_review' || d.status === 'approved' || d.status === 'rejected' ? (
+                      <Link
+                        to={`/documents/${d.id}/review`}
+                        className="mt-1 block text-sm font-medium text-[#5385F7] hover:underline"
+                      >
+                        {d.status === 'needs_review' ? 'Review' : 'View'}
+                      </Link>
+                    ) : null}
                   </td>
                 </tr>
               ))}

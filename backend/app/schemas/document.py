@@ -69,3 +69,10 @@ class JobOut(BaseModel):
     error_code: str | None
     created_at: datetime
     updated_at: datetime
+
+class DocumentPropertyUpdate(BaseModel):
+    """Choose (or clear) the property a document belongs to. The field must be present, even if null."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    property_id: uuid.UUID | None

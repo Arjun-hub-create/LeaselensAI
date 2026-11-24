@@ -77,6 +77,9 @@ class Document(Base):
     document_type: Mapped[str] = mapped_column(String(40), server_default="unknown")
     status: Mapped[str] = mapped_column(String(30), server_default="uploaded")
     is_demo: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -7,13 +7,13 @@ import { LoginPage } from '@/features/auth/LoginPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { DocumentReviewPage } from '@/features/documents/DocumentReviewPage'
+import { EvaluationPage } from '@/features/evaluation/EvaluationPage'
 import { DocumentsPage } from '@/features/documents/DocumentsPage'
 import { PropertiesPage } from '@/features/properties/PropertiesPage'
 import {
   AgentsPage,
   AssistantPage,
   AuditPage,
-  EvaluationPage,
   SettingsPage,
   WorkflowsPage,
 } from '@/features/sections/SectionPages'
