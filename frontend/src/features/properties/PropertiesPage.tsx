@@ -1,7 +1,8 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Building2, ChevronLeft, ChevronRight, Search, SearchX } from 'lucide-react'
+import { Building2, ChevronLeft, ChevronRight, Plus, Search, SearchX } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { DemoBadge } from '@/components/DemoBadge'
 import { GlassCard } from '@/components/GlassCard'
@@ -21,6 +22,8 @@ type StatusFilter = 'all' | PropertyStatus
 
 export function PropertiesPage() {
   const me = useMe()
+  const navigate = useNavigate()
+  const canWrite = me.data?.role === 'admin' || me.data?.role === 'property_manager'
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<StatusFilter>('all')
   const [offset, setOffset] = useState(0)
@@ -70,7 +73,16 @@ export function PropertiesPage() {
       <EmptyState
         icon={Building2}
         title="No properties yet"
-        description="Properties you add will appear here. Adding properties from this screen arrives in a later step."
+        description={
+          canWrite
+            ? 'Add your first property to get started.'
+            : 'Properties that are added will appear here.'
+        }
+        action={
+          canWrite ? (
+            <Button onClick={() => navigate('/properties/new')}>Add property</Button>
+          ) : undefined
+        }
       />
     )
   } else if (data.items.length === 0) {
@@ -100,13 +112,20 @@ export function PropertiesPage() {
                 <th scope="col" className="px-4 py-3 text-left font-medium">Type</th>
                 <th scope="col" className="px-4 py-3 text-left font-medium">Location</th>
                 <th scope="col" className="px-4 py-3 text-left font-medium">Status</th>
+                {canWrite ? (
+                  <th scope="col" className="px-4 py-3 text-left font-medium">Actions</th>
+                ) : null}
               </tr>
             </thead>
             <tbody>
               {data.items.map((p) => (
                 <tr key={p.id} className="border-b border-border/60 last:border-0 hover:bg-secondary/40">
                   <td className="px-4 py-3">
-                    <p className="font-medium">{p.name}</p>
+                      <p className="font-medium">
+                      <Link to={`/properties/${p.id}`} className="hover:underline">
+                        {p.name}
+                      </Link>
+                    </p>
                     <p className="text-xs text-muted-foreground">{p.property_code}</p>
                   </td>
                   <td className="px-4 py-3">{propertyTypeLabels[p.property_type]}</td>
@@ -116,6 +135,17 @@ export function PropertiesPage() {
                   <td className="px-4 py-3">
                     <StatusBadge status={p.status} />
                   </td>
+                  {canWrite ? (
+                    <td className="px-4 py-3">
+                      <Link
+                        to={`/properties/${p.id}/edit`}
+                        aria-label={`Edit ${p.name}`}
+                        className="text-sm font-medium text-[#5385F7] hover:underline"
+                      >
+                        Edit
+                      </Link>
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
@@ -153,13 +183,21 @@ export function PropertiesPage() {
 
   return (
     <div className="space-y-6">
-      <section className="pt-2">
-        <h1 className="text-3xl font-semibold">Properties</h1>
-        <p className="mt-2 text-muted-foreground">Browse and manage the properties in your workspace.</p>
-        {me.data?.workspace.is_demo ? (
-          <div className="mt-4">
-            <DemoBadge />
-          </div>
+      <section className="flex flex-wrap items-start justify-between gap-4 pt-2">
+        <div>
+          <h1 className="text-3xl font-semibold">Properties</h1>
+          <p className="mt-2 text-muted-foreground">Browse and manage the properties in your workspace.</p>
+          {me.data?.workspace.is_demo ? (
+            <div className="mt-4">
+              <DemoBadge />
+            </div>
+          ) : null}
+        </div>
+        {canWrite ? (
+          <Button onClick={() => navigate('/properties/new')}>
+            <Plus className="size-4" />
+            Add property
+          </Button>
         ) : null}
       </section>
 

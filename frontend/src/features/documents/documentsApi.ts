@@ -31,6 +31,7 @@ type FetchParams = {
   q: string
   status?: DocumentStatus
   type?: DocumentType
+  propertyId?: string
   limit: number
   offset: number
 }
@@ -43,6 +44,7 @@ export function fetchDocuments(params: FetchParams): Promise<DocumentPageData> {
   if (params.q) search.set('q', params.q)
   if (params.status) search.set('status', params.status)
   if (params.type) search.set('document_type', params.type)
+  if (params.propertyId) search.set('property_id', params.propertyId)
   return api<DocumentPageData>(`/documents?${search.toString()}`)
 }
 

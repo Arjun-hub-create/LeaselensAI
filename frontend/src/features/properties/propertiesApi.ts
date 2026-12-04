@@ -38,3 +38,35 @@ export function fetchProperties(params: FetchParams): Promise<PropertyPageData> 
   if (params.status) search.set('status', params.status)
   return api<PropertyPageData>(`/properties?${search.toString()}`)
 }
+
+export type PropertyDetail = PropertyRow & { address: Record<string, string> }
+
+export type PropertyCreateInput = {
+  property_code: string
+  name: string
+  property_type: PropertyType
+  address: Record<string, string>
+  city: string
+  state_region: string | null
+  country_code: string
+}
+
+// The server does not allow the code to change, so it is not part of an update.
+export type PropertyUpdateInput = Partial<Omit<PropertyCreateInput, 'property_code'>> & {
+  status?: PropertyStatus
+}
+
+export function fetchProperty(propertyId: string): Promise<PropertyDetail> {
+  return api<PropertyDetail>(`/properties/${propertyId}`)
+}
+
+export function createProperty(input: PropertyCreateInput): Promise<PropertyDetail> {
+  return api<PropertyDetail>('/properties', { method: 'POST', body: input })
+}
+
+export function updateProperty(
+  propertyId: string,
+  input: PropertyUpdateInput,
+): Promise<PropertyDetail> {
+  return api<PropertyDetail>(`/properties/${propertyId}`, { method: 'PATCH', body: input })
+}

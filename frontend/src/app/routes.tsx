@@ -3,19 +3,21 @@ import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { PagePlaceholder } from '@/components/PagePlaceholder'
 import { ApprovalsPage } from '@/features/approvals/ApprovalsPage'
+import { AssistantPage } from '@/features/assistant/AssistantPage'
+import { WorkflowsPage } from '@/features/workflows/WorkflowsPage'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { DocumentReviewPage } from '@/features/documents/DocumentReviewPage'
 import { EvaluationPage } from '@/features/evaluation/EvaluationPage'
 import { DocumentsPage } from '@/features/documents/DocumentsPage'
+import { PropertyFormPage } from '@/features/properties/PropertyFormPage'
+import { PropertyDetailPage } from '@/features/properties/PropertyDetailPage'
 import { PropertiesPage } from '@/features/properties/PropertiesPage'
 import {
   AgentsPage,
-  AssistantPage,
   AuditPage,
   SettingsPage,
-  WorkflowsPage,
 } from '@/features/sections/SectionPages'
 
 import { navItems } from './navigation'
@@ -59,6 +61,9 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="/dashboard" replace /> },
           { path: 'documents/:documentId/review', element: <DocumentReviewPage /> },
+          { path: 'properties/new', element: <PropertyFormPage /> },
+          { path: 'properties/:propertyId/edit', element: <PropertyFormPage /> },
+          { path: 'properties/:propertyId', element: <PropertyDetailPage /> },
           ...navItems.map((item) => ({
             path: item.path,
             element: pageFor(item.path, item.label, item.description),

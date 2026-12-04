@@ -3,7 +3,9 @@
     python -m app.jobs.worker          keep running and poll for jobs
     python -m app.jobs.worker --once   process everything that is ready, then stop
 
-It needs the local Ollama server running, because each document is read by the local model.
+It needs the local Ollama server running: each document is embedded for search, then read by the
+local model. Embedding comes first because it is quick: if Ollama is down the job retries cheaply,
+before the slow reading step starts.
 """
 
 import argparse
@@ -17,11 +19,13 @@ from uuid import UUID
 from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.orm import Session
 
+from app.ai.embeddings import OllamaEmbedder
 from app.ai.ollama import OllamaClient, OllamaError
 from app.core.config import settings
 from app.db.session import get_session_factory
 from app.documents.extraction import ExtractionError, extract_pages
 from app.documents.extractor import ChatModel, extract_document
+from app.documents.indexing import Embedder, index_document
 from app.documents.persistence import save_extraction
 from app.documents.prompts import PROMPT_VERSION
 from app.models import Document, DocumentPage, ProcessingJob
@@ -31,7 +35,10 @@ logger = logging.getLogger("leaselens.worker")
 
 RETRY_BASE_SECONDS = 30  # waits 30s after the first failure, 60s after the second
 
-# Fixed messages. Error text from parsers or the model is never stored, because it can contain file content.
+# A reply we cannot understand, or vectors of the wrong size, will not get better by asking again.
+NOT_RETRYABLE_AI_CODES = frozenset({"OLLAMA_BAD_RESPONSE", "EMBEDDING_DIMENSION_MISMATCH"})
+
+# Fixed messages. Error text from parsers or models is never stored, because it can contain file content.
 SUMMARIES = {
     "PDF_UNREADABLE": "The PDF could not be read. It may be damaged.",
     "PDF_ENCRYPTED": "The PDF is password-protected.",
@@ -43,6 +50,7 @@ SUMMARIES = {
     "OLLAMA_TIMEOUT": "The local AI model took too long to answer.",
     "OLLAMA_HTTP_ERROR": "The local AI model returned an error.",
     "OLLAMA_BAD_RESPONSE": "The local AI model sent a reply we could not understand.",
+    "EMBEDDING_DIMENSION_MISMATCH": "The embedding model returned vectors of an unexpected size.",
     "UNEXPECTED": "An unexpected error occurred.",
     "WORKER_CRASHED": "The worker stopped while processing this job.",
 }
@@ -104,13 +112,20 @@ def _finish_job(job: ProcessingJob) -> None:
     job.error_summary = None
 
 
-def _ingest(db: Session, storage: DocumentStorage, model: ChatModel, job: ProcessingJob) -> None:
+def _ingest(
+    db: Session,
+    storage: DocumentStorage,
+    model: ChatModel,
+    embedder: Embedder | None,
+    job: ProcessingJob,
+) -> None:
     document = _load_document(db, job)
     if document is None:
         raise ExtractionError("DOCUMENT_MISSING")
 
     data = storage.read_bytes(document.storage_key)
     pages = extract_pages(data, settings.max_pdf_pages)
+    page_texts = {page.page_number: page.text for page in pages}
 
     # Replace any pages from an earlier attempt, so a re-run never duplicates them.
     db.execute(delete(DocumentPage).where(DocumentPage.document_id == document.id))
@@ -128,17 +143,23 @@ def _ingest(db: Session, storage: DocumentStorage, model: ChatModel, job: Proces
 
     if not any(page.has_text for page in pages):
         # No readable text anywhere is NOT a success for the document: it needs OCR.
-        # The model is never called for a document with nothing to read.
+        # Neither the embedder nor the model is called for a document with nothing to read.
         document.status = "ocr_required"
         _finish_job(job)
         db.commit()
         return
 
-    # Keep the extracted text even if the model step below fails and the job is retried.
+    # Keep the extracted text even if a later step fails and the job is retried.
     db.commit()
 
+    # Chunks for search, embedded now because it is quick. With no embedder this step is skipped:
+    # the real worker always passes one, and the tests that do not care leave it out.
+    if embedder is not None:
+        index_document(db, document, page_texts, embedder)
+        db.commit()
+
     started_at = datetime.now(UTC)
-    outcome = extract_document(model, {page.page_number: page.text for page in pages})
+    outcome = extract_document(model, page_texts)
     save_extraction(
         db,
         document,
@@ -183,6 +204,8 @@ def process_next_job(
     model: ChatModel,
     worker_id: str,
     only_job_id: UUID | None = None,
+    *,
+    embedder: Embedder | None = None,
 ) -> bool:
     """Handle one job. Returns False only when there was nothing ready to do."""
     job = claim_job(db, worker_id, datetime.now(UTC), only_job_id)
@@ -196,14 +219,13 @@ def process_next_job(
         return True
 
     try:
-        _ingest(db, storage, model, job)
+        _ingest(db, storage, model, embedder, job)
     except ExtractionError as error:
         db.rollback()
         _record_failure(db, job_id, error.code, error.retryable)
     except OllamaError as error:
         db.rollback()
-        # A reply we cannot understand will not get better by asking again. Everything else might.
-        _record_failure(db, job_id, error.code, retryable=error.code != "OLLAMA_BAD_RESPONSE")
+        _record_failure(db, job_id, error.code, retryable=error.code not in NOT_RETRYABLE_AI_CODES)
     except FileNotFoundError:
         db.rollback()
         _record_failure(db, job_id, "STORAGE_MISSING", retryable=False)
@@ -226,13 +248,18 @@ def run(once: bool) -> None:
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
     factory = get_session_factory()
     logger.info("worker %s started (once=%s)", worker_id, once)
-    with OllamaClient(
-        settings.ollama_base_url, settings.ollama_chat_model, settings.ollama_timeout_seconds
-    ) as model:
+    with (
+        OllamaClient(
+            settings.ollama_base_url, settings.ollama_chat_model, settings.ollama_timeout_seconds
+        ) as model,
+        OllamaEmbedder(
+            settings.ollama_base_url, settings.ollama_embed_model, settings.ollama_timeout_seconds
+        ) as embedder,
+    ):
         try:
             while True:
                 with factory() as db:
-                    handled = process_next_job(db, storage, model, worker_id)
+                    handled = process_next_job(db, storage, model, worker_id, embedder=embedder)
                 if handled:
                     continue
                 if once:

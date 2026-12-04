@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     ollama_embed_model: str = "nomic-embed-text:latest"
     ollama_timeout_seconds: float = 300.0  # CPU-only inference is slow
 
+    # Saved assistant questions keep only a hash unless this is switched on (private by default).
+    store_question_text: bool = False
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, FileSearch, Info, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import { DemoBadge } from '@/components/DemoBadge'
 import { DocumentStatusBadge } from '@/components/DocumentStatusBadge'
@@ -37,10 +37,18 @@ type ReviewScreenProps = {
 function ReviewScreen({ doc, extraction, pages }: ReviewScreenProps) {
   const me = useMe()
   const queryClient = useQueryClient()
-  const [page, setPage] = useState(pages[0]?.page_number ?? 1)
-  const [highlight, setHighlight] = useState<string | null>(null)
+    // A link from the assistant can name a page and a quote to show (?page=2&quote=...).
+  const [searchParams] = useSearchParams()
+  const linkedPage = Number(searchParams.get('page'))
+  const linkedQuote = searchParams.get('quote')
+  const hasLinkedPage =
+    Number.isInteger(linkedPage) && pages.some((p) => p.page_number === linkedPage)
+  const [page, setPage] = useState(hasLinkedPage ? linkedPage : (pages[0]?.page_number ?? 1))
+  const [highlight, setHighlight] = useState<string | null>(
+    hasLinkedPage && linkedQuote ? linkedQuote.slice(0, 300) : null,
+  )
   const [activeId, setActiveId] = useState<string | null>(null)
-  const [panel, setPanel] = useState<'document' | 'fields'>('fields')
+    const [panel, setPanel] = useState<'document' | 'fields'>(hasLinkedPage ? 'document' : 'fields')
   const [fieldError, setFieldError] = useState<{ fieldId: string; message: string } | null>(null)
   const [docError, setDocError] = useState<string | null>(null)
   const [rejecting, setRejecting] = useState(false)
