@@ -320,10 +320,9 @@ REMINDER_DRAFT = WorkflowDefinition(
     version=1,
     description=(
         "Finds active properties with overdue ledger charges and prepares a reminder draft for each, "
-        "waiting for a person's approval. Nothing is ever sent. It cannot be started from this screen "
-        "yet: until the Approvals screen exists it is run from the terminal."
+        "waiting for a person's approval. Nothing is ever sent."
     ),
-    enabled=False,
+    enabled=True,
     params_model=ReminderDraftParams,
     steps=(
         Step("find_overdue", "Find properties with overdue charges", _find_overdue),

@@ -54,7 +54,7 @@ export type RunList = {
 }
 
 export type StartParams = {
-  within_days: number
+  within_days?: number
   property_id?: string
 }
 

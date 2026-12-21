@@ -2,6 +2,8 @@ import { createBrowserRouter, Navigate } from 'react-router-dom'
 
 import { AppLayout } from '@/components/layout/AppLayout'
 import { PagePlaceholder } from '@/components/PagePlaceholder'
+import { AgentsPage } from '@/features/agents/AgentsPage'
+import { AuditPage } from '@/features/audit/AuditPage'
 import { ApprovalsPage } from '@/features/approvals/ApprovalsPage'
 import { AssistantPage } from '@/features/assistant/AssistantPage'
 import { WorkflowsPage } from '@/features/workflows/WorkflowsPage'
@@ -14,11 +16,7 @@ import { DocumentsPage } from '@/features/documents/DocumentsPage'
 import { PropertyFormPage } from '@/features/properties/PropertyFormPage'
 import { PropertyDetailPage } from '@/features/properties/PropertyDetailPage'
 import { PropertiesPage } from '@/features/properties/PropertiesPage'
-import {
-  AgentsPage,
-  AuditPage,
-  SettingsPage,
-} from '@/features/sections/SectionPages'
+import { SettingsPage } from '@/features/sections/SectionPages'
 
 import { navItems } from './navigation'
 

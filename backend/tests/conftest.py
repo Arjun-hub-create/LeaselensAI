@@ -87,3 +87,11 @@ def login(api_app: FastAPI) -> Callable[[str], TestClient]:
         return test_client
 
     return _login
+
+
+@pytest.fixture(autouse=True)
+def fresh_login_limiter() -> None:
+    """Every test starts with no failed sign-ins remembered."""
+    from app.core.rate_limit import LoginRateLimiter
+
+    app.state.login_limiter = LoginRateLimiter()

@@ -1,6 +1,6 @@
 import type { EndTone } from '@/features/properties/detailText'
 
-import type { RunStatus, StepStatus } from './workflowsApi'
+import type { RunStatus, StartParams, StepStatus } from './workflowsApi'
 
 export const WINDOW_CHOICES = [30, 60, 90, 180, 365] as const
 
@@ -89,4 +89,57 @@ export const KIND_TEXT: Record<string, string> = {
   lease: 'Leases',
   insurance_policy: 'Insurance policies',
   compliance_certificate: 'Compliance certificates',
+}
+
+/** The settings to send for a workflow. Each one accepts different settings. */
+export function paramsFor(code: string, withinDays: number, propertyId: string): StartParams {
+  const property = propertyId !== '' ? { property_id: propertyId } : {}
+  return code === 'expiry_review' ? { within_days: withinDays, ...property } : property
+}
+
+export type ReminderDraftSummary = {
+  approval_id: string
+  property_id: string
+  property_name: string
+  currencies: { currency_code: string; overdue_amount: string }[]
+}
+
+export type ReminderSkipped = {
+  property_id: string
+  property_name: string
+  reason: string
+}
+
+export type ReminderResult = {
+  as_of: string
+  properties_checked: number
+  properties_overdue: number
+  drafts_created: number
+  already_pending: number
+  truncated: boolean
+  drafts: ReminderDraftSummary[]
+  skipped: ReminderSkipped[]
+}
+
+/** The reminder workflow's result, or null if the output does not look like one. */
+export function readReminderResult(output: Record<string, unknown>): ReminderResult | null {
+  if (
+    typeof output.as_of !== 'string' ||
+    typeof output.properties_checked !== 'number' ||
+    typeof output.drafts_created !== 'number' ||
+    typeof output.already_pending !== 'number' ||
+    typeof output.truncated !== 'boolean' ||
+    !Array.isArray(output.drafts) ||
+    !Array.isArray(output.skipped)
+  ) {
+    return null
+  }
+  const wellFormed = output.drafts.every(
+    (draft) =>
+      typeof draft === 'object' &&
+      draft !== null &&
+      typeof (draft as Record<string, unknown>).property_name === 'string' &&
+      Array.isArray((draft as Record<string, unknown>).currencies),
+  )
+  return wellFormed ? (output as unknown as ReminderResult) : null
 }

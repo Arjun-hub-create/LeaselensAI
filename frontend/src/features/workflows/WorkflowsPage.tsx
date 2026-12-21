@@ -9,7 +9,7 @@ import { EmptyState, ErrorState, Skeleton } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import { useMe } from '@/features/auth/auth'
 import { errorMessage } from '@/features/documents/reviewText'
-import { endStatus, formatDate, formatDateTime } from '@/features/properties/detailText'
+import { endStatus, formatDate, formatDateTime, formatMoney } from '@/features/properties/detailText'
 import { fetchProperties } from '@/features/properties/propertiesApi'
 import { cn } from '@/lib/utils'
 
@@ -18,13 +18,15 @@ import type { RunDetail, RunStatus, StepStatus } from './workflowsApi'
 import {
   formatDuration,
   KIND_TEXT,
+  paramsFor,
   readExpiryResult,
+  readReminderResult,
   STATUS_TEXT,
   summaryPairs,
   TONE_CLASS,
   WINDOW_CHOICES,
 } from './workflowsText'
-import type { ExpiryResult } from './workflowsText'
+import type { ExpiryResult, ReminderResult } from './workflowsText'
 
 const RUN_LIMIT = 25
 const PROPERTY_LIMIT = 100 // the API's largest page
@@ -129,6 +131,63 @@ function ExpiryResults({ result }: { result: ExpiryResult }) {
   )
 }
 
+function ReminderResults({ result }: { result: ReminderResult }) {
+  const propertiesText = (count: number) => (count === 1 ? 'property' : 'properties')
+  if (result.drafts.length === 0 && result.skipped.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Nothing is overdue on the {result.properties_checked} active{' '}
+        {propertiesText(result.properties_checked)} checked as of {formatDate(result.as_of)}, so no
+        draft was prepared.
+      </p>
+    )
+  }
+  return (
+    <div className="space-y-4">
+      <p className="text-sm">
+        <strong>{result.drafts_created}</strong> new {result.drafts_created === 1 ? 'draft was' : 'drafts were'}{' '}
+        prepared
+        {result.already_pending > 0
+          ? `, and ${result.already_pending} ${propertiesText(result.already_pending)} already had a draft waiting`
+          : ''}
+        . Checked {result.properties_checked} active {propertiesText(result.properties_checked)} as of{' '}
+        {formatDate(result.as_of)}.
+      </p>
+      {result.truncated ? (
+        <p className="rounded-lg bg-[#F97D0B]/10 p-3 text-sm text-[#FFA552]">
+          Only the first 500 properties were checked, so the list may be incomplete.
+        </p>
+      ) : null}
+      <ul className="space-y-2 text-sm">
+        {result.drafts.map((draft) => (
+          <li key={draft.approval_id}>
+            <Link to={`/properties/${draft.property_id}?tab=ledger`} className="font-medium hover:underline">
+              {draft.property_name}
+            </Link>
+            : {draft.currencies.map((c) => formatMoney(c.overdue_amount, c.currency_code)).join(', ')}{' '}
+            overdue, draft waiting for a decision
+          </li>
+        ))}
+        {result.skipped.map((skipped) => (
+          <li key={skipped.property_id} className="text-muted-foreground">
+            <Link to={`/properties/${skipped.property_id}?tab=ledger`} className="hover:underline">
+              {skipped.property_name}
+            </Link>
+            : already has a draft waiting, so no new one was made
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm">
+        Nothing was sent.{' '}
+        <Link to="/approvals" className="font-medium text-[#5385F7] hover:underline">
+          Go to Approvals
+        </Link>{' '}
+        to read the drafts.
+      </p>
+    </div>
+  )
+}
+
 function RunView({ runId }: { runId: string }) {
   const query = useQuery({
     queryKey: ['workflows', 'run', runId],
@@ -157,7 +216,11 @@ function RunView({ runId }: { runId: string }) {
   }
 
   const run: RunDetail = query.data
-  const result = run.status === 'succeeded' ? readExpiryResult(run.output_summary) : null
+  const succeeded = run.status === 'succeeded'
+  const expiry =
+    succeeded && run.workflow_code === 'expiry_review' ? readExpiryResult(run.output_summary) : null
+  const reminder =
+    succeeded && run.workflow_code === 'reminder_draft' ? readReminderResult(run.output_summary) : null
   const windowDays = run.input_summary.within_days
 
   return (
@@ -165,7 +228,8 @@ function RunView({ runId }: { runId: string }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-lg font-semibold">
-            {run.workflow_name} <span className="text-sm font-normal text-muted-foreground">(version {run.workflow_version})</span>
+            {run.workflow_name}{' '}
+            <span className="text-sm font-normal text-muted-foreground">(version {run.workflow_version})</span>
           </h3>
           <p className="mt-1 text-sm text-muted-foreground">
             Started {formatDateTime(run.started_at)}
@@ -225,12 +289,14 @@ function RunView({ runId }: { runId: string }) {
         </ol>
       </section>
 
-      {run.status === 'succeeded' ? (
+      {succeeded ? (
         <section aria-label="Result">
           <h4 className="text-sm font-medium">Result</h4>
           <div className="mt-3">
-            {result ? (
-              <ExpiryResults result={result} />
+            {expiry ? (
+              <ExpiryResults result={expiry} />
+            ) : reminder ? (
+              <ReminderResults result={reminder} />
             ) : (
               <p className="text-sm text-muted-foreground">This run has no readable result.</p>
             )}
@@ -266,14 +332,11 @@ export function WorkflowsPage() {
   })
 
   const start = useMutation({
-    mutationFn: (code: string) =>
-      startRun(code, {
-        within_days: withinDays,
-        ...(propertyId !== '' ? { property_id: propertyId } : {}),
-      }),
+    mutationFn: (code: string) => startRun(code, paramsFor(code, withinDays, propertyId)),
     onSuccess: async (run) => {
       setStartError(null)
       await queryClient.invalidateQueries({ queryKey: ['workflows', 'runs'] })
+      await queryClient.invalidateQueries({ queryKey: ['approvals'] })
       setSearchParams({ run: run.id }, { replace: true })
     },
     onError: (error) => setStartError(errorMessage(error)),
@@ -297,7 +360,11 @@ export function WorkflowsPage() {
         <Info className="mt-0.5 size-4 shrink-0 text-[#5385F7]" />
         <p>
           Workflows use plain code, not the AI model, to decide anything. The expiry review only reads
-          approved records and changes nothing.
+          approved records. The reminder workflow prepares drafts that wait on the{' '}
+          <Link to="/approvals" className="font-medium text-[#5385F7] hover:underline">
+            Approvals
+          </Link>{' '}
+          page, and nothing is ever sent.
         </p>
       </div>
 
@@ -332,23 +399,25 @@ export function WorkflowsPage() {
                     start.mutate(workflow.code)
                   }}
                 >
-                  <div className="space-y-1.5">
-                    <label htmlFor={`window-${workflow.code}`} className="text-sm font-medium">
-                      Look ahead
-                    </label>
-                    <select
-                      id={`window-${workflow.code}`}
-                      value={withinDays}
-                      onChange={(event) => setWithinDays(Number(event.target.value))}
-                      className={SELECT_CLASS}
-                    >
-                      {WINDOW_CHOICES.map((days) => (
-                        <option key={days} value={days}>
-                          {days} days
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {workflow.code === 'expiry_review' ? (
+                    <div className="space-y-1.5">
+                      <label htmlFor={`window-${workflow.code}`} className="text-sm font-medium">
+                        Look ahead
+                      </label>
+                      <select
+                        id={`window-${workflow.code}`}
+                        value={withinDays}
+                        onChange={(event) => setWithinDays(Number(event.target.value))}
+                        className={SELECT_CLASS}
+                      >
+                        {WINDOW_CHOICES.map((days) => (
+                          <option key={days} value={days}>
+                            {days} days
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
                   <div className="space-y-1.5">
                     <label htmlFor={`property-${workflow.code}`} className="text-sm font-medium">
                       Properties

@@ -2,6 +2,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -11,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models import Property, User, WorkflowRun, Workspace
+from app.models import Property, PropertyLedgerEntry, User, WorkflowRun, Workspace
 
 pytestmark = pytest.mark.skipif(not settings.database_url, reason="DATABASE_URL is not set")
 
@@ -285,14 +286,66 @@ def test_the_window_in_a_run_starts_from_the_servers_today(
     assert find["input_summary"]["from"] == TODAY.isoformat()
     assert find["input_summary"]["to"] == (TODAY + timedelta(days=30)).isoformat()
 
-def test_the_reminder_workflow_is_listed_but_cannot_be_started_from_the_api_yet(
-    world: World, login: Callable[[str], TestClient], db_session: Session
+def test_the_reminder_workflow_is_enabled_and_can_be_started(
+    world: World, login: Callable[[str], TestClient]
 ) -> None:
     manager = login(MANAGER_A)
 
     listed = {item["code"]: item for item in manager.get("/api/v1/workflows").json()}
     response = start(manager, code="reminder_draft")
 
-    assert listed["reminder_draft"]["enabled"] is False
-    assert response.status_code == 404
+    body = response.json()
+    assert listed["reminder_draft"]["enabled"] is True
+    assert response.status_code == 201
+    assert body["status"] == "succeeded"
+    assert [s["step_key"] for s in body["steps"]] == [
+        "find_overdue",
+        "build_drafts",
+        "save_drafts",
+        "prepare",
+    ]
+    assert body["output_summary"]["drafts_created"] == 0  # nothing is overdue in this world
+
+
+def test_a_started_reminder_run_saves_a_pending_draft_for_an_overdue_property(
+    world: World, login: Callable[[str], TestClient], db_session: Session
+) -> None:
+    db_session.add(
+        PropertyLedgerEntry(
+            workspace_id=world.ws_a.id,
+            property_id=world.prop_a.id,
+            entry_type="charge",
+            amount=Decimal("100.00"),
+            currency_code="INR",
+            due_date=date(2026, 10, 1),
+        )
+    )
+    db_session.flush()
+    manager = login(MANAGER_A)
+
+    body = start(manager, code="reminder_draft").json()
+
+    assert body["output_summary"]["drafts_created"] == 1
+    queue = login(VIEWER_A).get("/api/v1/approvals").json()
+    assert queue["total"] == 1
+    assert queue["items"][0]["target_id"] == str(world.prop_a.id)
+    assert queue["items"][0]["status"] == "pending"
+    assert queue["items"][0]["workflow_run_id"] == body["id"]
+
+
+def test_the_reminder_workflow_refuses_settings_it_does_not_have(
+    world: World, login: Callable[[str], TestClient], db_session: Session
+) -> None:
+    response = start(login(MANAGER_A), {"within_days": 30}, code="reminder_draft")
+
+    assert response.status_code == 422
     assert count_runs(db_session, world.ws_a) == 0
+
+
+def test_the_reminder_workflow_can_be_limited_to_one_property(
+    world: World, login: Callable[[str], TestClient]
+) -> None:
+    body = start(login(MANAGER_A), {"property_id": str(world.prop_a.id)}, code="reminder_draft").json()
+
+    assert body["property_id"] == str(world.prop_a.id)
+    assert body["output_summary"]["properties_checked"] == 1

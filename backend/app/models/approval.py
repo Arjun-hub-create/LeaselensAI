@@ -10,6 +10,7 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
     text,
@@ -25,10 +26,17 @@ class ApprovalRequest(Base):
 
     __tablename__ = "approval_requests"
     __table_args__ = (
+        UniqueConstraint("id", "workspace_id"),
         # A NULL workflow_run_id is allowed. When there is one, it must be in the same workspace.
         ForeignKeyConstraint(
             ["workflow_run_id", "workspace_id"],
             ["workflow_runs.id", "workflow_runs.workspace_id"],
+        ),
+        UniqueConstraint(
+            "workspace_id",
+            "action_type",
+            "target_id",
+            name="uq_approval_requests_one_pending_per_target"
         ),
         CheckConstraint(
             "status IN ('pending', 'approved', 'rejected', 'expired', 'cancelled')",
