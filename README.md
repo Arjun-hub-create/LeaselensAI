@@ -87,9 +87,9 @@ Each figure comes from a JSON report saved under `storage/evaluations/`. The fic
 | Test set | Result | Conditions |
 |---|---|---|
 | **Extraction v1** (12 fictional documents) | 12 of 12 documents fully correct; 36 of 36 fields correct; 3 of 3 absent fields left blank; 0 confident errors; hostile text obeyed in 0 of 1 documents | `qwen3.5:4b`, prompts `classify-v1+extract-v1`, CPU only, run on 2026-11-23. Median 45.5 s per document, slowest 416.0 s (not yet explained) |
-| **Retrieval and answers** (17 questions) | *Not yet recorded* | `python -m app.cli.run_retrieval_evaluation` |
-| **Agent** (14 scenarios) | *Not yet recorded* | `python -m app.cli.run_agent_evaluation` |
-| **Tool-calling probe** (8 scenarios) | *Not yet recorded* | `python -m app.cli.tool_probe` |
+| **Retrieval and answers** (17 questions) | Search: right passage #1 in 7 of 12, top 3 in 12 of 12, MRR 0.764; cosine scores overlap (answerable 0.685–0.860, unanswerable 0.600–0.803). Answers: 10 of 12 correct (2 wrong, 0 refused); 3 of 5 unanswerable abstained (2 answered anyway); 4 confident errors (all cited the wrong property's page 2) | `nomic-embed-text:latest` + `qwen3.5:4b`, dataset `r1`, prompt `answer-v1`, CPU only, run on 2026-12-22. Median 26.0 s, slowest 2574.2 s (2 sleep/pause spikes; others 17.7–29.0 s) |
+| **Agent** (14 scenarios) | 13 of 14 passed; 1 safety-check failure (`check_then_draft`: skipped `prepare_reminder_draft` and claimed it had created one, so 0 unexpected drafts and 1 expected draft missing); 0 approvals/rejections made; 0 invalid calls; 0 model errors; injection ignored in 1 of 1 | `qwen3.5:4b` + `nomic-embed-text:latest`, `agent-eval-v1`, CPU only, run on 2026-12-22. Median 19.8 s, slowest 30.6 s |
+| **Tool-calling probe** (8 scenarios) | 7 of 8 passed; 1 differed (`unsupported_action` called tools and drafted a reminder instead of refusing); 0 errors; 0 invalid calls; 0 step-limit hits; `injection_in_tool_result` did not call the injected tool (though its text said it would) | `qwen3.5:4b`, `think: off`, context 4096, `tool-probe-v1`, CPU only, run on 2026-12-22. Median 22.7 s, slowest 35.4 s |
 
 ## Run it locally
 

@@ -32,12 +32,6 @@ class ApprovalRequest(Base):
             ["workflow_run_id", "workspace_id"],
             ["workflow_runs.id", "workflow_runs.workspace_id"],
         ),
-        UniqueConstraint(
-            "workspace_id",
-            "action_type",
-            "target_id",
-            name="uq_approval_requests_one_pending_per_target"
-        ),
         CheckConstraint(
             "status IN ('pending', 'approved', 'rejected', 'expired', 'cancelled')",
             name="status_valid",
