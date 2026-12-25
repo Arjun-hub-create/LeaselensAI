@@ -4,7 +4,7 @@
 !.env.example
 
 # Runtime data: uploads, local files
-storage/
+/storage/
 
 # Python
 .venv/
